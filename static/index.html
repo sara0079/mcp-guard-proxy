@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Guard Proxy — Runtime Agentic Security Console</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #e2e8f0; margin: 0; padding: 24px; }
+    .container { max-width: 1280px; margin: 0 auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 16px; margin-bottom: 24px; }
+    .header h1 { margin: 0; font-size: 1.5rem; color: #38bdf8; }
+    .sub { color: #94a3b8; font-size: 0.9rem; margin-top: 4px; }
+    .btn { background: #0284c7; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 0.9rem; }
+    .btn-green { background: #059669; margin-left: 8px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 16px; }
+    .kpi-label { color: #94a3b8; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-size: 1.8rem; font-weight: 700; margin-top: 6px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 2fr; gap: 16px; margin-bottom: 24px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #1f2937; vertical-align: top; }
+    th { color: #94a3b8; background: #0f172a; }
+    .badge-allow { color: #4ade80; font-weight: 700; }
+    .badge-block { color: #f87171; font-weight: 700; }
+    code { background: #1e293b; padding: 2px 6px; border-radius: 4px; color: #7dd3fc; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>MCP Guard Proxy — Runtime Agentic Security & Governance Console</h1>
+        <div class="sub">JSON-RPC 2.0 Interception • SHA-256 Schema Pinning • Metadata Poisoning & Argument Firewall</div>
+      </div>
+      <div>
+        <button class="btn" onclick="loadTelemetry()">Refresh Telemetry</button>
+        <a href="/api/export-xlsx" class="btn btn-green">Export GxP Audit (.xlsx)</a>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="card"><div class="kpi-label">Intercepted Frames</div><div class="kpi-val" id="kpiTotal">0</div></div>
+      <div class="card"><div class="kpi-label">Allowed Calls</div><div class="kpi-val" style="color:#4ade80" id="kpiAllow">0</div></div>
+      <div class="card"><div class="kpi-label">Blocked Attacks</div><div class="kpi-val" style="color:#f87171" id="kpiBlock">0</div></div>
+      <div class="card"><div class="kpi-label">Pinned Baseline Tools</div><div class="kpi-val" style="color:#38bdf8" id="kpiPinned">0</div></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin-top:0;color:#38bdf8;">Pinned Tool Lockfile (SHA-256)</h3>
+        <table>
+          <thead><tr><th>Tool Name</th><th>SHA-256 Digest</th></tr></thead>
+          <tbody id="pinnedBody"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;color:#38bdf8;">Active Enforcement Policy</h3>
+        <div id="policyBox" style="font-size:0.85rem;line-height:1.6;"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;color:#38bdf8;">Immutable SQLite Forensic Audit Trail</h3>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Timestamp (UTC)</th><th>Direction</th><th>Method</th><th>Tool</th><th>Decision</th><th>Security Finding</th></tr>
+        </thead>
+        <tbody id="eventsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    async function loadTelemetry() {
+      const res = await fetch('/api/telemetry');
+      const data = await res.json();
+      document.getElementById('kpiTotal').textContent = data.summary.total_events;
+      document.getElementById('kpiAllow').textContent = data.summary.allowed_events;
+      document.getElementById('kpiBlock').textContent = data.summary.blocked_events;
+      const pinnedEntries = Object.entries(data.pinned_tools || {});
+      document.getElementById('kpiPinned').textContent = pinnedEntries.length;
+
+      document.getElementById('pinnedBody').innerHTML = pinnedEntries.map(([name, hash]) =>
+        `<tr><td><code>${name}</code></td><td><code>${hash.slice(0, 20)}...</code></td></tr>`
+      ).join('') || '<tr><td colspan="2">No pinned tools yet. Run proxy with --pin.</td></tr>';
+
+      const pol = data.policy || {};
+      document.getElementById('policyBox').innerHTML = `
+        <div><strong>Policy:</strong> ${pol.policy_name || 'Default'} | <strong>Mode:</strong> <code>${(pol.mode || 'enforce').toUpperCase()}</code></div>
+        <div><strong>Strict Schema Pinning:</strong> <code>${pol.strict_schema_pinning}</code> | <strong>Strip Undeclared Args:</strong> <code>${pol.strip_undeclared_arguments}</code></div>
+        <div style="margin-top:6px;"><strong>Denied Tools:</strong> ${(pol.blocked_tools || []).map(t => `<code>${t}</code>`).join(' ')}</div>
+      `;
+
+      document.getElementById('eventsBody').innerHTML = (data.events || []).map(ev => `
+        <tr>
+          <td>${ev.id}</td>
+          <td>${ev.timestamp}</td>
+          <td><code>${ev.direction}</code></td>
+          <td><code>${ev.method}</code></td>
+          <td><strong>${ev.tool_name || '-'}</strong></td>
+          <td class="${ev.decision === 'ALLOW' ? 'badge-allow' : 'badge-block'}">${ev.decision}</td>
+          <td>${ev.reason}</td>
+        </tr>
+      `).join('');
+    }
+    loadTelemetry();
+  </script>
+</body>
+</html>
